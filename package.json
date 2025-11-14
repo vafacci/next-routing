@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "stop": "pkill -9 -f 'next dev' && pkill -9 -f 'next-server' && lsof -ti:3000,3001,3002,3003 | xargs kill -9 2>/dev/null; rm -rf .next/dev/lock .next/dev 2>/dev/null; echo '✓ Server stoppet'",
     "lint": "eslint"
   },
   "dependencies": {

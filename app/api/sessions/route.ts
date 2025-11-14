@@ -1,35 +1,64 @@
-// app/api/events/route.ts
+// app/api/sessions/route.ts
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY! // or anon if insert is public
-);
-
 export async function POST(req: Request) {
-  const body = await req.json();
+  try {
+    const body = await req.json();
 
-  console.log("body", body);
+    // Tjek Authorization header (JWT token)
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader?.startsWith("Bearer ")) {
+      return NextResponse.json({ 
+        error: "Unauthorized - Du skal være logget ind for at oprette et event" 
+      }, { status: 401 });
+    }
 
-  // SUPABASE PART:
-  // In Supabase, column type should be `timestamptz` (timestamp with time zone)
-  // so that Postgres stores it as UTC.
+    const token = authHeader.replace("Bearer ", "");
 
-  const { data, error } = await supabase
-    .from("sessions")
-    .insert({
-      starts_at: body.starts_at, // 2025-11-02T11:00:00.000Z
-      ends_at: body.ends_at, // 2025-11-02T12:00:00.000Z
-      title: body.title
-    })
-    .select()
-    .single();
+    // Opret Supabase klient med JWT token
+    // Supabase validerer automatisk token når vi bruger den
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        global: {
+          headers: { Authorization: `Bearer ${token}` }
+        }
+      }
+    );
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    // Indsæt data - Supabase validerer automatisk JWT token
+    // Hvis token er ugyldig, returnerer insert en fejl
+    const { data, error } = await supabase
+      .from("sessions")
+      .insert({
+        start_at: body.start_at || body.starts_at,
+        ends_at: body.ends_at,
+        title: body.title
+      })
+      .select()
+      .single();
+
+    if (error) {
+      // Hvis fejl er pga. authentication, returner 401
+      if (error.code === "PGRST301" || error.message.includes("JWT")) {
+        return NextResponse.json({ 
+          error: "Unauthorized - Ugyldig eller udløbet session" 
+        }, { status: 401 });
+      }
+      
+      return NextResponse.json({ 
+        error: error.message 
+      }, { status: 400 });
+    }
+
+    return NextResponse.json({ event: data });
+  } catch (error) {
+    return NextResponse.json({ 
+      error: "Internal server error",
+      details: error instanceof Error ? error.message : String(error)
+    }, { status: 500 });
   }
-
-  return NextResponse.json({ event: data });
 }
